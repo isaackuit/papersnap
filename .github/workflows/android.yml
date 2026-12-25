@@ -43,7 +43,9 @@ jobs:
         run: |
           V=$(node -p "require('./package.json').version")
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          echo "VERSION_NAME=$V" >> "$GITHUB_ENV"
+          # Keep the APK's versionName in step with package.json.
+          sed -i "s/versionName \".*\"/versionName \"$V\"/" android/app/build.gradle
+          grep -n versionName android/app/build.gradle
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
           if [ -f "docs/releases/v$V.md" ]; then echo "notes=docs/releases/v$V.md" >> "$GITHUB_OUTPUT"; fi
 
