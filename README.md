@@ -116,7 +116,7 @@ cd android && ./gradlew assembleRelease
 `android/keystore.properties` and `*.keystore` are git-ignored — **never commit the keystore**.
 签名 keystore 和 `keystore.properties` 都不会进 repo，请自己妥善保存；以后每次更新都必须用同一个 keystore 签名。
 
-Package name is the placeholder `com.example.scanner` (`capacitor.config.json`, `android/app/build.gradle`, `strings.xml`). Change it **before** the first public release — changing it later makes Android treat it as a different app.
+Android package name: `app.papersnap` (`capacitor.config.json`, `android/app/build.gradle`, `strings.xml`, `MainActivity.java`). Don't change it again: Android treats a new package name as a different app (scans would have to move via Settings → Backup / Restore).
 
 ---
 

@@ -1,6 +1,6 @@
 {
   "name": "papersnap",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "description": "PaperSnap — offline document scanner. PWA for iPhone, Capacitor APK for Android. No backend.",
   "type": "module",
@@ -13,6 +13,7 @@
     "test": "node tests/run-pipeline.mjs"
   },
   "dependencies": {
+    "@capacitor-mlkit/text-recognition": "^8.2.2",
     "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
@@ -21,6 +22,7 @@
     "@fontsource/inter": "^5.3.0",
     "@fontsource/space-grotesk": "^5.3.0",
     "jszip": "^3.10.2",
+    "pako": "^3.0.3",
     "pdf-lib": "^1.17.1",
     "preact": "^11.2.0",
     "tesseract.js": "^7.0.0"

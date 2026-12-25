@@ -1,29 +1,59 @@
 // PDF export with pdf-lib. Optional invisible OCR text layer → searchable PDF.
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+//
+// Black-and-white pages (B&W and Ink saver filters) are stored as 1-bit Flate images instead of
+// JPEG: no blur around letters, higher resolution, and usually smaller. Ink saver uses the same
+// 1-bit data with a Decode array that prints "black" as mid-grey.
+import { PDFDocument, StandardFonts, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject } from 'pdf-lib';
+import { deflate } from 'pako';
 import { db } from './db.js';
-import { reencode } from './images.js';
+import { reencode, decode } from './images.js';
 
 export const QUALITY = {
-  small: { maxSide: 1240, q: 0.55 },
-  standard: { maxSide: 1754, q: 0.72 },
-  high: { maxSide: 3508, q: 0.88 },
+  small: { maxSide: 1240, q: 0.55, bilevelSide: 1754 },     // B&W ≈ 150 dpi on A4
+  standard: { maxSide: 1754, q: 0.72, bilevelSide: 2480 },  // B&W ≈ 200 dpi
+  high: { maxSide: 3508, q: 0.88, bilevelSide: 3508 },      // B&W ≈ 300 dpi
 };
 
 const SIZES = { a4: [595.28, 841.89], letter: [612, 792] };
+const INK_SAVER_GREY = 0.47; // matches the 120/255 ink used by the filter
 
-async function pageJpeg(pageId, quality) {
-  const proc = await db.get('blobs', `${pageId}:proc`);
-  if (!proc) throw new Error('page not ready');
-  const { maxSide, q } = QUALITY[quality];
-  return reencode(proc, maxSide, 'image/jpeg', q);
+export const isBilevel = (page) => page.filter === 'bw' || page.filter === 'inksaver';
+
+// Pack an RGBA image into 1-bit rows (1 = white), MSB first, rows padded to whole bytes.
+export function packBits(img, threshold = 190) {
+  const { data, width: w, height: h } = img;
+  const rowBytes = (w + 7) >> 3;
+  const out = new Uint8Array(rowBytes * h);
+  for (let y = 0; y < h; y++) {
+    let o = y * rowBytes, i = y * w * 4, byte = 0, bit = 7;
+    for (let x = 0; x < w; x++, i += 4) {
+      if (data[i] >= threshold) byte |= 1 << bit;
+      if (--bit < 0) { out[o++] = byte; byte = 0; bit = 7; }
+    }
+    if (bit !== 7) out[o] = byte;
+  }
+  return out;
 }
 
-// Estimate final size by encoding up to 3 pages and extrapolating.
+// One page ready for the PDF: {kind:'jpg', bytes, w, h} or {kind:'bilevel', bytes (deflated), w, h, grey}.
+async function pageAsset(page, quality) {
+  const proc = await db.get('blobs', `${page.id}:proc`);
+  if (!proc) throw new Error('page not ready');
+  const preset = QUALITY[quality];
+  if (isBilevel(page)) {
+    const img = await decode(proc, preset.bilevelSide);
+    return { kind: 'bilevel', bytes: deflate(packBits(img)), w: img.width, h: img.height, grey: page.filter === 'inksaver' };
+  }
+  const jpg = await reencode(proc, preset.maxSide, 'image/jpeg', preset.q);
+  return { kind: 'jpg', bytes: new Uint8Array(await jpg.arrayBuffer()) };
+}
+
+// Estimate final size by preparing up to 3 pages and extrapolating.
 export async function estimatePdfSize(pages, quality) {
   if (!pages.length) return 0;
   const sample = pages.length <= 3 ? pages : [pages[0], pages[Math.floor(pages.length / 2)], pages[pages.length - 1]];
   let bytes = 0;
-  for (const p of sample) bytes += (await pageJpeg(p.id, quality)).size;
+  for (const p of sample) bytes += (await pageAsset(p, quality)).bytes.length;
   return Math.round((bytes / sample.length) * pages.length + 2000 + pages.length * 600);
 }
 
@@ -40,21 +70,36 @@ export async function buildPdf(doc, pages, { pageSize = 'a4', quality = 'standar
 
   for (let i = 0; i < pages.length; i++) {
     const p = pages[i];
-    const jpg = await pdf.embedJpg(new Uint8Array(await (await pageJpeg(p.id, quality)).arrayBuffer()));
-    const landscape = jpg.width > jpg.height;
+    const asset = await pageAsset(p, quality);
+    let draw, iw, ih;
+    if (asset.kind === 'jpg') {
+      const jpg = await pdf.embedJpg(asset.bytes);
+      iw = jpg.width; ih = jpg.height;
+      draw = (page, x, y, w, h) => page.drawImage(jpg, { x, y, width: w, height: h });
+    } else {
+      iw = asset.w; ih = asset.h;
+      const dict = { Type: 'XObject', Subtype: 'Image', Width: iw, Height: ih, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Filter: 'FlateDecode' };
+      if (asset.grey) dict.Decode = [INK_SAVER_GREY, 1];
+      const ref = pdf.context.register(pdf.context.stream(asset.bytes, dict));
+      draw = (page, x, y, w, h) => {
+        const name = page.node.newXObject('Im', ref);
+        page.pushOperators(pushGraphicsState(), concatTransformationMatrix(w, 0, 0, h, x, y), drawObject(name), popGraphicsState());
+      };
+    }
+
     let pw, ph;
     if (pageSize === 'fit') {
-      // ~200 dpi equivalent keeps physical size sensible for a phone photo.
-      const k = 72 / 200 * (Math.max(p.width || jpg.width, 1) / jpg.width);
-      pw = jpg.width * k; ph = jpg.height * k;
+      // ~200 dpi equivalent of the full-resolution page keeps physical size sensible.
+      const full = Math.max(p.width || iw, 1) / iw;
+      pw = iw * full * 72 / 200; ph = ih * full * 72 / 200;
     } else {
       [pw, ph] = SIZES[pageSize];
-      if (landscape) [pw, ph] = [ph, pw];
+      if (iw > ih) [pw, ph] = [ph, pw];
     }
     const page = pdf.addPage([pw, ph]);
-    const s = Math.min(pw / jpg.width, ph / jpg.height);
-    const dw = jpg.width * s, dh = jpg.height * s, dx = (pw - dw) / 2, dy = (ph - dh) / 2;
-    page.drawImage(jpg, { x: dx, y: dy, width: dw, height: dh });
+    const s = Math.min(pw / iw, ph / ih);
+    const dw = iw * s, dh = ih * s, dx = (pw - dw) / 2, dy = (ph - dh) / 2;
+    draw(page, dx, dy, dw, dh);
 
     if (font && p.ocr?.words?.length) {
       const k = dw / p.ocr.w;

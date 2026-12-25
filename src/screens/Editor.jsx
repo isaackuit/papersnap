@@ -151,15 +151,18 @@ export function Editor({ docId, pageId, fresh = false }) {
   }
   function onUp() { setDrag(null); }
 
-  async function save() {
-    setSaving(true);
+  const hasChanges = () => page.rendering || applyAll || rotation !== page.rotation || filter !== page.filter ||
+    aspect !== page.aspect || JSON.stringify(quad) !== JSON.stringify(page.quad);
+
+  // Store the edits and render. wait=false (switching pages) lets the render finish in the background.
+  async function persist({ wait }) {
     savedRef.current = true;
+    if (!hasChanges()) return true;
     const geometryChanged = JSON.stringify(quad) !== JSON.stringify(page.quad) || rotation !== page.rotation || aspect !== page.aspect;
     const next = { ...page, quad, rotation, filter, aspect, rendering: true };
     if (geometryChanged || filter !== page.filter) next.ocr = null;
     await db.put('pages', next);
-    try { await renderPage(pageId); }
-    catch (e) { app.toast(t('error.process') + ' ' + (e.message || '')); setSaving(false); savedRef.current = false; return; }
+    const job = renderPage(pageId);
     if (applyAll) {
       for (const pid of doc.pageIds) {
         if (pid === pageId) continue;
@@ -170,8 +173,25 @@ export function Editor({ docId, pageId, fresh = false }) {
         }
       }
     }
+    if (!wait) { job.catch(() => {}); return true; }
+    try { await job; return true; }
+    catch (e) { app.toast(t('error.process') + ' ' + (e.message || '')); savedRef.current = false; return false; }
+  }
+
+  async function save() {
+    setSaving(true);
+    if (!(await persist({ wait: true }))) { setSaving(false); return; }
     if (fresh) nav.replace({ name: 'doc', docId });
     else nav.back();
+  }
+
+  // Previous / next page: keeps this page's edits (rendered in the background) and opens the other one.
+  async function goTo(delta) {
+    const target = doc.pageIds[index + delta];
+    if (!target || saving) return;
+    setSaving(true);
+    await persist({ wait: false });
+    nav.replace({ name: 'edit', docId, pageId: target, fresh });
   }
 
   async function doDelete() {
@@ -201,7 +221,11 @@ export function Editor({ docId, pageId, fresh = false }) {
     <div class="screen editor">
       <header class="editor-top">
         <IconButton icon="back" label={t('common.back')} onClick={() => (fresh ? nav.replace({ name: 'doc', docId }) : nav.back())} />
-        <div class="editor-title">{t('editor.pageOf', { i: index + 1, n: doc.pageIds.length })}</div>
+        <div class="editor-title">
+          <button type="button" class="page-step" aria-label={t('editor.prevPage')} onClick={() => goTo(-1)} disabled={index <= 0 || saving}><Icon name="back" size={18} /></button>
+          <span>{t('editor.pageOf', { i: index + 1, n: doc.pageIds.length })}</span>
+          <button type="button" class="page-step" aria-label={t('editor.nextPage')} onClick={() => goTo(1)} disabled={index >= doc.pageIds.length - 1 || saving}><Icon name="back" size={18} style={{ transform: 'scaleX(-1)' }} /></button>
+        </div>
         <IconButton icon="rotate" label={t('editor.rotate')} onClick={() => setRotation((r) => (r + 1) % 4)} />
         <IconButton icon="camera" label={t('editor.retake')} onClick={() => nav.push({ name: 'camera', docId, retakePageId: pageId })} />
         <IconButton icon="trash" label={t('editor.delete')} tone="danger" onClick={() => setConfirmDelete(true)} />

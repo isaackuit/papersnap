@@ -4,7 +4,7 @@ import { t, fmtDate } from '../lib/i18n.js';
 import { formatBytes } from '../lib/images.js';
 import { exportBackup, importBackup } from '../lib/backup.js';
 import { shareFile, saveFile } from '../lib/share.js';
-import { OCR_LANGS, prepareLanguages } from '../lib/ocr.js';
+import { OCR_LANGS, prepareLanguages, useMlKit } from '../lib/ocr.js';
 import { isIOS, isNative, LANG_BASE_URL } from '../lib/platform.js';
 import { db } from '../lib/db.js';
 import { emit } from '../lib/bus.js';
@@ -80,7 +80,8 @@ export function Settings({ focus }) {
   }
 
   const selectedBytes = OCR_LANGS.filter((l) => s.ocrLangs.includes(l.code) && !s.ocrDownloaded.includes(l.code)).reduce((a, l) => a + l.bytes, 0);
-  const ocrReady = s.ocrLangs.every((c) => s.ocrDownloaded.includes(c));
+  const mlkit = useMlKit(s);
+  const ocrReady = mlkit || s.ocrLangs.every((c) => s.ocrDownloaded.includes(c));
 
   async function downloadLangs() {
     if (isNative && !LANG_BASE_URL) { app.toast(t('ocr.noHost')); return; }
@@ -183,13 +184,18 @@ export function Settings({ focus }) {
           <Toggle checked={s.ocrEnabled} onChange={(v) => setSettings({ ocrEnabled: v })} label={t('ocr.enable')} />
           <p class="muted small">{t('ocr.note')}</p>
           {s.ocrEnabled && (<>
+            {isNative && (<>
+              <div class="field-label">{t('ocr.engine')}</div>
+              <Seg value={s.ocrEngine === 'tesseract' ? 'tesseract' : 'auto'} options={[['auto', 'Google ML Kit'], ['tesseract', 'Tesseract']]} onPick={(v) => setSettings({ ocrEngine: v })} />
+              <p class="muted small">{mlkit ? t('ocr.mlkitNote') : t('ocr.tesseractNote')}</p>
+            </>)}
             <div class="field-label">{t('ocr.languages')}</div>
             <div class="menu">
               {OCR_LANGS.map((l) => (
                 <label key={l.code} class="check-row">
                   <input type="checkbox" checked={s.ocrLangs.includes(l.code)} onChange={() => toggleLang(l.code)} />
                   <span class="grow">{l.label}</span>
-                  <span class="muted small">{s.ocrDownloaded.includes(l.code) ? t('ocr.downloaded') : formatBytes(l.bytes)}</span>
+                  <span class="muted small">{mlkit ? t('ocr.builtIn') : s.ocrDownloaded.includes(l.code) ? t('ocr.downloaded') : formatBytes(l.bytes)}</span>
                 </label>
               ))}
             </div>

@@ -56,6 +56,7 @@ export const DEFAULT_SETTINGS = {
   defaultFilter: 'enhance',
   defaultAspect: 'auto',
   ocrEnabled: false,
+  ocrEngine: 'auto',      // 'auto' = Google ML Kit in the Android app, Tesseract elsewhere; or 'tesseract'
   ocrLangs: ['eng'],
   ocrAuto: false,
   ocrDownloaded: [],

@@ -1,4 +1,4 @@
-package com.example.scanner;
+package app.papersnap;
 
 import com.getcapacitor.BridgeActivity;
 

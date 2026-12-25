@@ -174,6 +174,30 @@ try {
     report('drag reorder saves, keeps all pages', after.length === 3 && after[0] !== before[0] && new Set(after).size === 3, `${before.map((x) => x.slice(-3))} → ${after.map((x) => x.slice(-3))}`);
     await ctx.close();
   }
+  // 11. Editor previous/next: moves between pages and keeps the edit made before moving.
+  {
+    const { ctx, page } = await fresh();
+    await importFiles(page, samples.slice(0, 3));
+    await waitIdle(page);
+    await page.getByRole('button', { name: 'Edit page 1' }).click();
+    await page.locator('.handle.corner').first().waitFor();
+    await page.getByRole('radio', { name: 'Gray' }).click();
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await page.locator('.editor-title', { hasText: '2 / 3' }).waitFor({ timeout: 5000 }).catch(() => {});
+    const t2 = await page.locator('.editor-title').innerText();
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await page.locator('.editor-title', { hasText: '3 / 3' }).waitFor({ timeout: 5000 }).catch(() => {});
+    const t3 = await page.locator('.editor-title').innerText();
+    const nextDisabled = await page.getByRole('button', { name: 'Next page' }).isDisabled();
+    await page.getByRole('button', { name: 'Previous page' }).click();
+    await page.locator('.editor-title', { hasText: '2 / 3' }).waitFor({ timeout: 5000 }).catch(() => {});
+    await page.getByRole('button', { name: 'Previous page' }).click();
+    await page.locator('.editor-title', { hasText: '1 / 3' }).waitFor({ timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const grayChecked = await page.getByRole('radio', { name: 'Gray' }).getAttribute('aria-checked');
+    report('editor prev/next keeps edits', t2.includes('2 / 3') && t3.includes('3 / 3') && nextDisabled && grayChecked === 'true', `${t2.trim()} → ${t3.trim()}, gray kept=${grayChecked}`);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   try { process.kill(-server.pid); } catch {}

@@ -6,7 +6,7 @@ import { isNative } from './platform.js';
 // Write a Blob to the device in ~3 MB pieces. Sending a whole 50 MB PDF or backup across the
 // native bridge as one base64 string can run the WebView out of memory.
 const CHUNK = 3 * 1024 * 1024; // multiple of 3 → every piece is valid base64 on its own
-async function writeBlob(Filesystem, opts, blob) {
+export async function writeBlob(Filesystem, opts, blob) {
   let res = null;
   for (let off = 0; off < blob.size || off === 0; off += CHUNK) {
     const data = await blobToBase64(blob.slice(off, off + CHUNK));

@@ -87,7 +87,7 @@ export function DocView({ docId }) {
         await recognizePage(list[i].id, settings.ocrLangs, (m) => {
           if (m.status === 'recognizing text') setOcr({ progress: (i + m.progress) / list.length, label: t('ocr.running', { i: i + 1, n: list.length }) });
           else if (m.status?.includes('loading')) setOcr({ progress: (i + 0.05) / list.length, label: t('ocr.loadingLang') });
-        });
+        }, settings);
       }
       setOcr(null);
       await load();
