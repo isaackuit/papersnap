@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useApp, IconButton, Icon, Thumb, useBus, PromptDialog, ConfirmDialog, Sheet, pickFiles } from '../ui/common.jsx';
 import { db, uid } from '../lib/db.js';
+import { updateDoc } from '../lib/pages.js';
 import { t, fmtDate } from '../lib/i18n.js';
 import { formatBytes } from '../lib/images.js';
 import { isIOS, isNative } from '../lib/platform.js';
@@ -156,7 +157,7 @@ export function Home() {
       <ConfirmDialog open={dialog?.kind === 'deleteFolder'} danger title={t('folder.deleteTitle', { name: dialog?.folder?.name })} body={t('folder.deleteBody')} okLabel={t('common.delete')}
         onCancel={() => setDialog(null)}
         onOk={async () => {
-          for (const d of docs.filter((x) => x.folderId === dialog.folder.id)) await db.put('docs', { ...d, folderId: null });
+          for (const d of docs.filter((x) => x.folderId === dialog.folder.id)) await updateDoc(d.id, { folderId: null });
           await db.del('folders', dialog.folder.id); setDialog(null); setFilter({ type: 'all' }); load();
         }} />
     </div>

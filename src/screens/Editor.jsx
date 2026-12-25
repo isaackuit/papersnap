@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApp, IconButton, Icon, ConfirmDialog, useBlobUrl } from '../ui/common.jsx';
 import { t } from '../lib/i18n.js';
-import { db, deletePage } from '../lib/db.js';
+import { db } from '../lib/db.js';
 import { decode, encode } from '../lib/images.js';
-import { filterPreviews, processImage, cvReady } from '../lib/cv.js';
-import { renderPage } from '../lib/pages.js';
+import { filterPreviews, processImage, cvReady, detect } from '../lib/cv.js';
+import { renderPage, deletePage } from '../lib/pages.js';
 
 const FILTERS = ['original', 'enhance', 'gray', 'bw', 'inksaver'];
 const ZOOM = 2.5;
@@ -31,6 +31,10 @@ export function Editor({ docId, pageId, fresh = false }) {
   const stageRef = useRef();
   const smallRef = useRef(null);
   const procUrl = useBlobUrl(`${pageId}:proc`, page?.version);
+  // Latest edit state for the unmount handler below.
+  const live = useRef({});
+  live.current = { quad, rotation, filter, aspect };
+  const savedRef = useRef(false);
 
   useEffect(() => {
     let url;
@@ -46,9 +50,29 @@ export function Editor({ docId, pageId, fresh = false }) {
         smallRef.current = await decode(orig, 1000);
         setNatural({ w: smallRef.current.width, h: smallRef.current.height });
         cvReady();
+        // Fresh capture / retake: find the edges here on the small preview (fast), instead of
+        // waiting for the full-size render.
+        if (!p.quad) {
+          const src = smallRef.current;
+          try {
+            const det = await detect({ data: new Uint8ClampedArray(src.data), width: src.width, height: src.height });
+            setQuad(det.quad);
+          } catch { /* keep the full-frame default */ }
+        }
       }
     })();
-    return () => { if (url) URL.revokeObjectURL(url); };
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+      // Left without saving a page that was never rendered (fresh capture, retake, back gesture):
+      // render it now with whatever corners are on screen so it never stays "processing".
+      if (savedRef.current) return;
+      db.get('pages', pageId).then((pg) => {
+        if (!pg || !pg.rendering) return;
+        const { quad: q, rotation: r, filter: f, aspect: a } = live.current;
+        return db.put('pages', { ...pg, quad: q || pg.quad, rotation: r ?? pg.rotation, filter: f || pg.filter, aspect: a || pg.aspect })
+          .then(() => renderPage(pageId));
+      }).catch(() => {});
+    };
   }, [pageId]);
 
   useEffect(() => {
@@ -123,24 +147,26 @@ export function Editor({ docId, pageId, fresh = false }) {
       q[b] = { x: clamp(drag.quad[b].x + dx), y: clamp(drag.quad[b].y + dy) };
       setDrag({ ...drag, at: { x: (q[a].x + q[b].x) / 2, y: (q[a].y + q[b].y) / 2 } });
     }
-    setQuad(q);
+    if (isConvex(q)) setQuad(q); // never allow a crossed (bow-tie) crop
   }
   function onUp() { setDrag(null); }
 
   async function save() {
     setSaving(true);
+    savedRef.current = true;
     const geometryChanged = JSON.stringify(quad) !== JSON.stringify(page.quad) || rotation !== page.rotation || aspect !== page.aspect;
     const next = { ...page, quad, rotation, filter, aspect, rendering: true };
     if (geometryChanged || filter !== page.filter) next.ocr = null;
     await db.put('pages', next);
-    await renderPage(pageId);
+    try { await renderPage(pageId); }
+    catch (e) { app.toast(t('error.process') + ' ' + (e.message || '')); setSaving(false); savedRef.current = false; return; }
     if (applyAll) {
       for (const pid of doc.pageIds) {
         if (pid === pageId) continue;
         const p = await db.get('pages', pid);
         if (p && p.filter !== filter && p.hasOriginal) {
           await db.put('pages', { ...p, filter, ocr: null, rendering: true });
-          renderPage(pid);
+          renderPage(pid).catch(() => {});
         }
       }
     }
@@ -149,6 +175,7 @@ export function Editor({ docId, pageId, fresh = false }) {
   }
 
   async function doDelete() {
+    savedRef.current = true; // nothing left to render
     await deletePage(pageId);
     const d = await db.get('docs', docId);
     if (d && d.pageIds.length === 0) { await db.del('docs', docId); nav.home(); return; }
@@ -241,3 +268,16 @@ export function Editor({ docId, pageId, fresh = false }) {
 }
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
+
+// All four turns go the same way (and none is degenerate) → convex, non-crossing quad.
+function isConvex(q) {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(cross) < 1e-4) return false;
+    if (sign && Math.sign(cross) !== sign) return false;
+    sign = Math.sign(cross);
+  }
+  return true;
+}

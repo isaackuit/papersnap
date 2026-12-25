@@ -126,6 +126,8 @@ Package name is the placeholder `com.example.scanner` (`capacitor.config.json`, 
 node tests/make-samples.mjs   # builds tests/samples/*.jpg (+ ground-truth corners)
 npm test                      # edge detection accuracy + every filter → tests/out/compare-*.jpg
 npm run build && node tests/e2e.mjs   # headless Chrome, sample photo as fake camera, full flow
+node tests/probe-bugs.mjs             # real-use regressions: multi-import, unreadable photo, resume after close,
+                                      #   delete-last-page, auto-capture duplicates, crossed crop, single mode, retake, reorder
 node tests/run-real.mjs               # detection on real phone frames in tests/real/*.jpg (not committed)
 node tests/live-cam.mjs some.y4m      # a real recording as the live camera; checks the outline never crosses
 ```

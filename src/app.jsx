@@ -3,7 +3,7 @@ import { AppCtx } from './ui/common.jsx';
 import { loadSettings, saveSettings, purgeOldOriginals, createDoc } from './lib/db.js';
 import { setLang, t } from './lib/i18n.js';
 import { isNative } from './lib/platform.js';
-import { addPage } from './lib/pages.js';
+import { registerPage, renderPage, resumePending } from './lib/pages.js';
 import { Home } from './screens/Home.jsx';
 import { Camera } from './screens/Camera.jsx';
 import { DocView } from './screens/DocView.jsx';
@@ -30,6 +30,7 @@ export function App() {
       applyTheme(s.theme);
       setSettingsState(s);
       purgeOldOriginals(s).catch(() => {});
+      resumePending().catch(() => {});
     });
     navigator.storage?.persist?.().catch(() => {});
   }, []);
@@ -37,7 +38,11 @@ export function App() {
   // Browser / iOS swipe back.
   useEffect(() => {
     history.replaceState({ depth: 0 }, '');
-    const onPop = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
+    // history.go(-n) fires a single popstate, so sync to the entry's depth instead of popping one.
+    const onPop = (e) => {
+      const depth = Math.max(0, e.state?.depth ?? 0);
+      setStack((s) => (s.length > depth + 1 ? s.slice(0, depth + 1) : s));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -86,8 +91,10 @@ export function App() {
       const images = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
       if (!images.length) { app.toast(t('import.none')); return null; }
       const doc = docId ? { id: docId } : await createDoc();
+      // Attach pages one by one (keeps the selection order); processing continues in the background.
       for (const f of images) {
-        addPage(doc.id, f, { settings }).catch((e) => app.toast(t('error.process') + ' ' + e.message));
+        const page = await registerPage(doc.id, f, settings);
+        renderPage(page.id).catch(() => {});
       }
       return doc.id;
     },

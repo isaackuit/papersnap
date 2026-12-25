@@ -21,6 +21,7 @@ export function Settings({ focus }) {
   const [restoreProgress, setRestoreProgress] = useState(null);
   const [ocrDl, setOcrDl] = useState(null);
   const [confirmPurge, setConfirmPurge] = useState(false);
+  const [withOriginals, setWithOriginals] = useState(null); // null = not chosen yet → decided by size
 
   async function refreshStorage() {
     navigator.storage?.estimate?.().then((e) => setUsage(e)).catch(() => {});
@@ -40,12 +41,15 @@ export function Settings({ focus }) {
   async function makeBackup() {
     setBackup({ progress: 0 });
     try {
-      const blob = await exportBackup((p) => setBackup({ progress: p }));
+      const blob = await exportBackup((p) => setBackup({ progress: p }), { includeOriginals: includeOrig });
       const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
       const name = `PaperSnap-backup-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.zip`;
       setBackup({ blob, name });
     } catch (e) { setBackup(null); app.toast(t('backup.failed') + ' ' + e.message); }
   }
+  // Default: include originals unless they would make the backup very large.
+  const includeOrig = withOriginals ?? ((origBytes ?? 0) < 300 * 1024 * 1024);
+
   async function backupDone(fn) {
     try {
       const r = await fn(backup.blob, backup.name);
@@ -156,6 +160,10 @@ export function Settings({ focus }) {
           <h2>{t('backup.title')}</h2>
           <p class="muted small">{isIOS && !isNative ? t('backup.iosWarning') : t('backup.note')}</p>
           <div class="kv"><span>{t('backup.last')}</span><b>{s.lastBackupAt ? fmtDate(s.lastBackupAt) : t('backup.never')}</b></div>
+          {!backup?.blob && (<>
+            <Toggle checked={includeOrig} onChange={(v) => setWithOriginals(v)} label={t('backup.includeOriginals', { size: origBytes == null ? '…' : formatBytes(origBytes) })} />
+            {!includeOrig && <p class="muted small">{t('backup.noOriginalsNote')}</p>}
+          </>)}
           {backup?.progress != null && <Progress value={backup.progress} />}
           {backup?.blob ? (<>
             <div class="result-line"><Icon name="check" />{backup.name} · {formatBytes(backup.blob.size)}</div>
@@ -199,7 +207,7 @@ export function Settings({ focus }) {
         <section class="card">
           <h2><Icon name="shield" size={18} /> {t('privacy.title')}</h2>
           <p class="muted small">{t('privacy.body')}</p>
-          <p class="muted small">PaperSnap 1.0.1</p>
+          <p class="muted small">PaperSnap {__APP_VERSION__}</p>
         </section>
       </div>
 

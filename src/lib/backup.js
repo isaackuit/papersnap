@@ -4,11 +4,14 @@
 import JSZip from 'jszip';
 import { db, loadSettings, saveSettings } from './db.js';
 
-export async function exportBackup(onProgress) {
+// includeOriginals=false leaves out the original photos (often most of the size); restored pages
+// then behave like pages whose originals were auto-deleted: viewable/exportable, rotate only.
+export async function exportBackup(onProgress, { includeOriginals = true } = {}) {
   const zip = new JSZip();
-  const [docs, pages, folders, settings] = await Promise.all([db.all('docs'), db.all('pages'), db.all('folders'), loadSettings()]);
-  const keys = await db.keys('blobs');
-  zip.file('manifest.json', JSON.stringify({ app: 'PaperSnap', version: 1, exportedAt: Date.now(), docs, pages, folders, settings }));
+  const [docs, allPages, folders, settings] = await Promise.all([db.all('docs'), db.all('pages'), db.all('folders'), loadSettings()]);
+  const pages = includeOriginals ? allPages : allPages.map((p) => ({ ...p, hasOriginal: false }));
+  const keys = (await db.keys('blobs')).filter((k) => includeOriginals || !String(k).endsWith(':orig'));
+  zip.file('manifest.json', JSON.stringify({ app: 'PaperSnap', version: 1, exportedAt: Date.now(), includeOriginals, docs, pages, folders, settings }));
   let i = 0;
   for (const key of keys) {
     const blob = await db.get('blobs', key);

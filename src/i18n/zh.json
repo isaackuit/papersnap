@@ -9,7 +9,6 @@
   "common.save": "保存",
   "common.tryAgain": "重试",
   "common.yes": "是",
-
   "home.all": "全部",
   "home.recent": "最近",
   "home.scan": "扫描",
@@ -21,11 +20,9 @@
   "home.emptyTitle": "还没有扫描",
   "home.emptyBody": "按“扫描”拍一张纸，或从相册导入照片。",
   "home.noMatch": "没有符合的文件。",
-
   "sort.new": "最新",
   "sort.old": "最旧",
   "sort.name": "名称",
-
   "folder.new": "新文件夹",
   "folder.namePlaceholder": "文件夹名称",
   "folder.rename": "重命名文件夹",
@@ -35,7 +32,6 @@
   "folder.deleteBody": "里面的文件会保留，只是移出这个文件夹。",
   "folder.none": "不放文件夹",
   "folder.noneYet": "先在首页建立文件夹。",
-
   "backup.title": "备份与还原",
   "backup.note": "所有资料只存在这支手机上。请定期导出备份 zip，存到安全的地方（Google Drive、电邮、电脑）。",
   "backup.iosWarning": "在 iPhone 上，网页 app 太久没打开时，Safari 有可能清除它的资料。请定期备份。",
@@ -44,13 +40,14 @@
   "backup.now": "现在备份",
   "backup.export": "建立备份（.zip）",
   "backup.restore": "从备份还原…",
+  "backup.includeOriginals": "包含原图（+{size}）",
+  "backup.noOriginalsNote": "备份会小很多。还原后这些页面仍可查看、导出和旋转，但不能重新调整四角。",
   "backup.last": "上次备份",
   "backup.never": "从未",
   "backup.done": "备份已保存",
   "backup.failed": "备份失败。",
   "backup.restored": "已还原 {docs} 个文件（{pages} 页）",
   "backup.restoreFailed": "无法还原：",
-
   "camera.autoOn": "自动拍摄：开",
   "camera.autoOff": "自动拍摄：关",
   "camera.torch": "手电筒",
@@ -59,6 +56,7 @@
   "camera.searching": "对准纸张",
   "camera.found": "找到纸张，按下拍摄",
   "camera.holdStill": "拿稳，正在拍摄…",
+  "camera.nextPage": "已拍好，换下一页",
   "camera.single": "单页",
   "camera.batch": "连拍",
   "camera.batchN": "连拍 · {n}",
@@ -74,7 +72,6 @@
   "camera.unavailableTitle": "无法使用实时相机",
   "camera.unavailableBody": "你还是可以用手机自带的相机，或从相册导入。",
   "camera.systemCamera": "用手机相机拍",
-
   "doc.pages": "{n} 页",
   "doc.rename": "重命名",
   "doc.moveToFolder": "移到文件夹",
@@ -88,7 +85,7 @@
   "doc.editPage": "编辑第 {n} 页",
   "doc.dragToReorder": "拖动排序",
   "doc.processing": "处理中…",
-
+  "doc.pageFailed": "这张照片读不出来",
   "editor.pageOf": "{i} / {n}",
   "editor.rotate": "旋转 90°",
   "editor.retake": "重拍",
@@ -101,13 +98,11 @@
   "editor.filter": "滤镜",
   "editor.applyAll": "滤镜套用到全部页",
   "editor.noOriginal": "原图已为节省空间删除，所以不能再调整四角和滤镜，但仍可以旋转。",
-
   "filter.original": "原图",
   "filter.enhance": "增强",
   "filter.gray": "灰阶",
   "filter.bw": "黑白",
   "filter.inksaver": "省墨",
-
   "export.title": "导出",
   "export.pageSize": "页面大小",
   "export.fitImage": "跟随图片",
@@ -128,7 +123,6 @@
   "export.downloaded": "已下载",
   "export.failed": "导出失败。",
   "export.shareFailed": "无法分享。",
-
   "ocr.title": "文字识别（OCR）",
   "ocr.enable": "开启文字识别",
   "ocr.note": "在手机上运行，免费、可离线。印刷字效果好，手写字效果差。",
@@ -152,7 +146,6 @@
   "ocr.copy": "复制全文",
   "ocr.copied": "已复制",
   "ocr.copyFailed": "无法复制，请手动选取文字复制。",
-
   "settings.title": "设置",
   "settings.general": "一般",
   "settings.language": "语言",
@@ -165,7 +158,6 @@
   "settings.defaultFilter": "默认滤镜",
   "settings.defaultAspect": "默认页面比例",
   "settings.aspectAuto": "跟随纸张",
-
   "storage.title": "存储空间",
   "storage.used": "PaperSnap 已用",
   "storage.available": "app 可用空间",
@@ -181,10 +173,8 @@
   "storage.purgeTitle": "删除全部原图？",
   "storage.purgeBody": "扫描好的页面会保留，但之后不能再改四角和滤镜。",
   "storage.purged": "原图已删除",
-
   "privacy.title": "隐私",
   "privacy.body": "不用账号、没有服务器、不追踪。除非你分享或备份，扫描件不会离开这支手机。唯一的网络请求是可选的 OCR 语言包下载。",
-
   "import.none": "选择的文件里没有图片。",
   "error.process": "有一张照片处理失败。"
 }

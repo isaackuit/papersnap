@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApp, IconButton, Icon, pickFiles } from '../ui/common.jsx';
 import { t } from '../lib/i18n.js';
 import { createDoc, db } from '../lib/db.js';
-import { addPage, replaceOriginal } from '../lib/pages.js';
+import { registerPage, renderPage, replaceOriginal } from '../lib/pages.js';
 import { cvReady, detect } from '../lib/cv.js';
-import { videoFrameData, videoFrameBlob, MAX_SIDE } from '../lib/images.js';
+import { videoFrameData, videoFrameBlob, videoFrameThumb, MAX_SIDE } from '../lib/images.js';
 import { isAndroid, isIOS, isNative } from '../lib/platform.js';
 
 const DETECT_SIDE = 360;
@@ -14,6 +14,7 @@ const JUMP_TOL = 0.06;     // closer than this to the shown outline = same page,
 const CONFIRM_TOL = 0.04;  // a new outline must repeat this closely in the next frame
 const EASE = 0.5;
 const MAX_MISSES = 3;      // ~0.4 s without a page before the outline disappears
+const REARM_MOVE = 0.12;   // after an auto capture, the page must move this much (or leave) before the next one
 
 const maxMove = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
 
@@ -24,7 +25,9 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
   const boxRef = useRef();
   const streamRef = useRef(null);
   const docRef = useRef(existingDocId);
-  const [status, setStatus] = useState('starting'); // starting | live | denied | unavailable
+  const [status, setStatusState] = useState('starting'); // starting | live | denied | unavailable
+  const statusRef = useRef('starting');
+  const setStatus = (v) => { statusRef.current = v; setStatusState(v); };
   const [errorMsg, setErrorMsg] = useState('');
   const [cvState, setCvState] = useState('loading');
   const [quad, setQuad] = useState(null);
@@ -41,12 +44,17 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
   const shownRef = useRef(null);
   const pendingRef = useRef(null);
   const missRef = useRef(0);
+  const armedRef = useRef(true);       // auto capture allowed?
+  const capturedQuadRef = useRef(null);
+  const [armed, setArmed] = useState(true);
+  const [lastThumb, setLastThumb] = useState(null);
 
   // --- camera start / stop ---
   async function start() {
     setStatus('starting');
     if (!navigator.mediaDevices?.getUserMedia) { setStatus('unavailable'); return; }
     try {
+      stopStream();
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } },
@@ -69,10 +77,22 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
     }
   }
 
+  function stopStream() {
+    streamRef.current?.getTracks().forEach((tr) => tr.stop());
+    streamRef.current = null;
+  }
+
   useEffect(() => {
     start();
     cvReady().then(() => setCvState('ready')).catch(() => setCvState('error'));
-    return () => streamRef.current?.getTracks().forEach((tr) => tr.stop());
+    // Release the camera in the background and reopen it on return — on iPhone a web app
+    // otherwise often comes back to a frozen or black preview.
+    const onVis = () => {
+      if (document.hidden) { stopStream(); setTorch((tc) => ({ ...tc, on: false })); }
+      else if (!streamRef.current && statusRef.current === 'live') start();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); stopStream(); };
   }, []);
 
   useEffect(() => {
@@ -97,18 +117,23 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
           const now = performance.now();
           if (det.found) {
             showQuad(det.quad);
+            // Re-arm auto capture only once the page was swapped or moved away.
+            if (!armedRef.current && capturedQuadRef.current && maxMove(capturedQuadRef.current, det.quad) > REARM_MOVE) rearm();
             history.current.push({ q: det.quad, at: now });
             history.current = history.current.filter((h) => now - h.at <= STABLE_MS + 200);
             const span = now - history.current[0].at;
             const stable = span >= STABLE_MS && history.current.every((h) => maxMove(h.q, det.quad) < STABLE_TOL);
-            if (auto && stable && now - lastAuto.current > 2500) {
+            if (auto && armedRef.current && stable && now - lastAuto.current > 1500) {
               lastAuto.current = now;
               history.current = [];
+              armedRef.current = false; setArmed(false);
+              capturedQuadRef.current = det.quad;
               capture();
             }
           } else {
             missQuad();
             history.current = [];
+            if (!armedRef.current && missRef.current >= MAX_MISSES) rearm();
           }
         } catch { /* skip frame */ }
       }
@@ -135,6 +160,7 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
     }
     pendingRef.current = q; // wait for confirmation; keep showing the old outline meanwhile
   }
+  function rearm() { armedRef.current = true; capturedQuadRef.current = null; setArmed(true); }
   function missQuad() {
     pendingRef.current = null;
     if (++missRef.current >= MAX_MISSES) { shownRef.current = null; setQuad(null); }
@@ -174,18 +200,18 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
   async function handleBlob(blob) {
     if (retakePageId) {
       setBusy(true);
-      await replaceOriginal(retakePageId, blob, settings);
+      // The editor detects the edges on its preview; the full render happens on Save.
+      await replaceOriginal(retakePageId, blob, { render: false });
       nav.back();
       return;
     }
     const docId = await ensureDoc();
+    const page = await registerPage(docId, blob, settings);
     if (mode === 'single') {
-      setBusy(true);
-      const page = await addPage(docId, blob, { settings });
       nav.replace({ name: 'edit', docId, pageId: page.id, fresh: true });
       return;
     }
-    addPage(docId, blob, { settings }).catch((e) => app.toast(t('error.process') + ' ' + e.message));
+    renderPage(page.id).catch(() => {});
     setCount((c) => c + 1);
   }
 
@@ -194,7 +220,9 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
     capturing.current = true;
     setFlash(true);
     setTimeout(() => setFlash(false), 180);
+    navigator.vibrate?.(30);
     try {
+      if (videoRef.current?.videoWidth) setLastThumb(videoFrameThumb(videoRef.current, 120));
       const blob = await grabPhoto();
       await handleBlob(blob);
     } catch (e) {
@@ -263,7 +291,7 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
 
         {status === 'live' && (
           <div class="cam-hint">
-            {cvState === 'loading' ? t('camera.preparing') : quad ? (auto ? t('camera.holdStill') : t('camera.found')) : t('camera.searching')}
+            {cvState === 'loading' ? t('camera.preparing') : auto && !armed && count > 0 ? t('camera.nextPage') : quad ? (auto ? t('camera.holdStill') : t('camera.found')) : t('camera.searching')}
           </div>
         )}
 
@@ -300,7 +328,10 @@ export function Camera({ docId: existingDocId = null, retakePageId = null, folde
         )}
         <div class="cam-controls">
           <button class="cam-count" aria-label={t('camera.pagesCaptured', { n: count })} onClick={finish} disabled={!count}>
-            {count > 0 ? <span>{count}</span> : <Icon name="image" />}
+            {count > 0 ? (<>
+              {lastThumb && <img src={lastThumb} alt="" class="cam-count-img" />}
+              <span class="cam-count-n">{count}</span>
+            </>) : <Icon name="image" />}
           </button>
           <button class="shutter" aria-label={t('camera.capture')} onClick={capture} disabled={status !== 'live' || busy}><span /></button>
           <button class="cam-done" aria-label={t('common.done')} onClick={finish} disabled={!count && !retakePageId}><Icon name="check" size={26} stroke={2.4} /></button>

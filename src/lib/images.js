@@ -101,11 +101,25 @@ export function grabVideoFrame(video, maxSide) {
   return { canvas: c, ctx, free: () => freeCanvas(c) };
 }
 
+// Live detection grabs ~8 frames a second: reuse one small canvas instead of making a new one each time.
+let liveCanvas = null, liveCtx = null;
 export function videoFrameData(video, maxSide) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const s = Math.min(1, maxSide / Math.max(vw, vh));
+  const w = Math.round(vw * s), h = Math.round(vh * s);
+  if (!liveCanvas) { liveCanvas = document.createElement('canvas'); liveCtx = null; }
+  if (liveCanvas.width !== w || liveCanvas.height !== h) { liveCanvas.width = w; liveCanvas.height = h; liveCtx = null; }
+  liveCtx ||= liveCanvas.getContext('2d', { willReadFrequently: true });
+  liveCtx.drawImage(video, 0, 0, w, h);
+  const id = liveCtx.getImageData(0, 0, w, h);
+  return { data: id.data, width: w, height: h };
+}
+
+export function videoFrameThumb(video, maxSide) {
   const f = grabVideoFrame(video, maxSide);
-  const id = f.ctx.getImageData(0, 0, f.canvas.width, f.canvas.height);
+  const url = f.canvas.toDataURL('image/jpeg', 0.7);
   f.free();
-  return { data: id.data, width: id.width, height: id.height };
+  return url;
 }
 
 export function videoFrameBlob(video, maxSide = MAX_SIDE) {

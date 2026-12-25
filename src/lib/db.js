@@ -82,16 +82,6 @@ export async function createDoc(extra = {}) {
   return doc;
 }
 
-export async function deletePage(pageId) {
-  const page = await db.get('pages', pageId);
-  await Promise.all(['orig', 'proc', 'thumb'].map((k) => db.del('blobs', `${pageId}:${k}`)));
-  await db.del('pages', pageId);
-  if (page) {
-    const doc = await db.get('docs', page.docId);
-    if (doc) { doc.pageIds = doc.pageIds.filter((id) => id !== pageId); doc.updatedAt = Date.now(); await db.put('docs', doc); }
-  }
-}
-
 export async function deleteDoc(docId) {
   const doc = await db.get('docs', docId);
   if (!doc) return;

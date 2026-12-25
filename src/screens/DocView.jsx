@@ -4,6 +4,7 @@ import { t } from '../lib/i18n.js';
 import { db, deleteDoc } from '../lib/db.js';
 import { ExportSheet } from './ExportSheet.jsx';
 import { recognizePage } from '../lib/ocr.js';
+import { updateDoc, deletePage, reorderPages } from '../lib/pages.js';
 
 export function DocView({ docId }) {
   const app = useApp();
@@ -35,21 +36,23 @@ export function DocView({ docId }) {
   // Automatic OCR (only if the user switched it on in Settings).
   useEffect(() => {
     if (!settings.ocrEnabled || !settings.ocrAuto || ocr) return;
-    const todo = order.map((id) => pages[id]).filter((p) => p && !p.rendering && !p.ocr && !autoOcrDone.current.has(p.id));
+    const todo = order.map((id) => pages[id]).filter((p) => p && !p.rendering && !p.failed && !p.ocr && !autoOcrDone.current.has(p.id));
     if (todo.length) runOcr(todo, true);
   }, [pages, order]);
 
   if (!doc) return <div class="screen boot"><span class="spinner" /></div>;
 
   const pageList = order.map((id) => pages[id]).filter(Boolean);
+  const goodPages = pageList.filter((p) => !p.failed);
   const anyRendering = pageList.some((p) => p.rendering);
   const fullText = pageList.map((p) => p.ocr?.text).filter(Boolean).join('\n\n');
   const folder = folders.find((f) => f.id === doc.folderId);
 
+  // Saves go through the document lock and re-read the latest record, so a rename or reorder
+  // never wipes pages that are still being added in the background.
   async function saveDoc(patch) {
-    const d = { ...doc, ...patch, updatedAt: Date.now() };
-    await db.put('docs', d);
-    setDoc(d);
+    const d = await updateDoc(docId, patch);
+    if (d) setDoc(d);
   }
 
   // --- drag to reorder (grip handle, pointer events) ---
@@ -71,7 +74,8 @@ export function DocView({ docId }) {
   async function onGripUp() {
     if (!dragId) return;
     setDragId(null);
-    await saveDoc({ pageIds: orderRef.current });
+    const d = await reorderPages(docId, orderRef.current);
+    if (d) setDoc(d);
   }
 
   async function runOcr(list, silent = false) {
@@ -124,10 +128,17 @@ export function DocView({ docId }) {
       <div class="page-grid" onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp}>
         {pageList.map((p, i) => (
           <div key={p.id} data-page={p.id} class={`page-tile ${dragId === p.id ? 'dragging' : ''}`}>
-            <button class="page-thumb" onClick={() => !dragId && nav.push({ name: 'edit', docId, pageId: p.id })} aria-label={t('doc.editPage', { n: i + 1 })}>
-              <Thumb pageId={p.id} version={p.version} />
-              {p.rendering && <span class="tile-busy"><span class="spinner small" /></span>}
-            </button>
+            {p.failed ? (
+              <div class="page-thumb page-failed">
+                <span>{t('doc.pageFailed')}</span>
+                <button class="btn small ghost" onClick={() => deletePage(p.id)}><Icon name="trash" size={16} />{t('common.delete')}</button>
+              </div>
+            ) : (
+              <button class="page-thumb" onClick={() => !dragId && nav.push({ name: 'edit', docId, pageId: p.id })} aria-label={t('doc.editPage', { n: i + 1 })}>
+                <Thumb pageId={p.id} version={p.version} />
+                {p.rendering && <span class="tile-busy"><span class="spinner small" /></span>}
+              </button>
+            )}
             <div class="page-foot">
               <span class="page-num">{i + 1}{p.ocr ? <Icon name="text" size={14} /> : null}</span>
               <span class="grip" role="button" aria-label={t('doc.dragToReorder')} onPointerDown={(e) => onGripDown(e, p.id)}><Icon name="grip" size={20} /></span>
@@ -143,21 +154,21 @@ export function DocView({ docId }) {
       {ocr && <div class="ocr-progress"><div class="small">{ocr.label}</div><Progress value={ocr.progress} /></div>}
 
       <div class="bottom-bar">
-        <button class="btn ghost" onClick={() => (fullText ? setSheet('text') : runOcr(pageList))} disabled={anyRendering || !!ocr}>
+        <button class="btn ghost" onClick={() => (fullText ? setSheet('text') : runOcr(goodPages))} disabled={anyRendering || !!ocr || !goodPages.length}>
           <Icon name="text" />{fullText ? t('ocr.viewText') : t('ocr.recognize')}
         </button>
-        <button class="btn primary grow" onClick={() => setSheet('export')} disabled={anyRendering || !pageList.length}>
+        <button class="btn primary grow" onClick={() => setSheet('export')} disabled={anyRendering || !goodPages.length}>
           {anyRendering ? <><span class="spinner small" />{t('doc.processing')}</> : <><Icon name="share" />{t('export.title')}</>}
         </button>
       </div>
 
-      <ExportSheet open={sheet === 'export'} onClose={() => setSheet(null)} doc={doc} pages={pageList} />
+      <ExportSheet open={sheet === 'export'} onClose={() => setSheet(null)} doc={doc} pages={goodPages} />
 
       <Sheet open={sheet === 'text'} onClose={() => setSheet(null)} title={t('ocr.textTitle')}>
         <p class="muted small">{t('ocr.qualityNote')}</p>
         <textarea class="ocr-text" readOnly value={fullText} aria-label={t('ocr.textTitle')} />
         <div class="row-2">
-          <button class="btn ghost" onClick={() => runOcr(pageList)}>{t('ocr.rerun')}</button>
+          <button class="btn ghost" onClick={() => runOcr(goodPages)}>{t('ocr.rerun')}</button>
           <button class="btn primary" onClick={copyText}><Icon name="copy" />{t('ocr.copy')}</button>
         </div>
       </Sheet>
